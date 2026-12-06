@@ -32,6 +32,8 @@ VALID_SIGNUP = {
     "gender": "Female",
     "pcp_provider_id": 3,
     "pharmacy_id": None,
+    "primary_language": "Mandarin",
+    "other_languages": ["English"],
 }
 PUBLIC_USER = {"user_id": 27, "username": "jdoe", "email": "jdoe@example.com", "first_name": "Jane", "last_name": "Doe"}
 
@@ -201,6 +203,8 @@ class SignupTests(BaseTest):
         self.assertIsNone(params["middle_name"])  # empty optional → NULL
         self.assertIsNone(params["pharmacy_id"])
         self.assertEqual(params["pcp_provider_id"], 3)
+        self.assertIn(":preferred_languages", str(insert_sql))
+        self.assertEqual(params["preferred_languages"], ["Mandarin", "English"])  # a list → PostgreSQL array, primary first
         self.assertNotEqual(params["password_hash"], VALID_SIGNUP["password"])
         self.assertTrue(params["password_hash"].startswith(("scrypt:", "pbkdf2:")))
         conn.commit.assert_called_once()
@@ -219,6 +223,11 @@ class SignupTests(BaseTest):
             "short password": {**VALID_SIGNUP, "password": "short"},
             "gender too long": {**VALID_SIGNUP, "gender": "g" * 21},
             "non-int pcp": {**VALID_SIGNUP, "pcp_provider_id": "abc"},
+            "missing primary language": {**VALID_SIGNUP, "primary_language": ""},
+            "unknown primary language": {**VALID_SIGNUP, "primary_language": "Klingon"},
+            "unknown other language": {**VALID_SIGNUP, "other_languages": ["English", "Elvish"]},
+            "too many other languages": {**VALID_SIGNUP, "other_languages": ["English", "Spanish", "Korean"]},
+            "other languages not a list": {**VALID_SIGNUP, "other_languages": "English"},
         }
         for name, payload in cases.items():
             with self.subTest(name):
@@ -226,6 +235,16 @@ class SignupTests(BaseTest):
                 self.assertEqual(response.status_code, 400)
                 self.assertIn("error", response.json)
                 conn.execute.assert_not_called()
+
+    def test_signup_languages_keep_pick_order_and_drop_duplicates(self):
+        payload = {**VALID_SIGNUP, "primary_language": "Spanish", "other_languages": ["Korean", "Spanish"]}
+        response, conn = self.post_signup([
+            result(one={"username_taken": False, "email_taken": False}),
+            result(scalar=27),
+            result(first=PUBLIC_USER),
+        ], payload)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(conn.execute.call_args_list[1].args[1]["preferred_languages"], ["Spanish", "Korean"])
 
     def test_signup_rejects_non_json(self):
         engine, _ = self.database()
@@ -1077,6 +1096,198 @@ class DoctorPatientTests(BaseTest):
         self.assertEqual(response.status_code, 400)
         conn.rollback.assert_called()
         self.assertNotIn("driver detail", response.get_data(as_text=True))
+
+
+class LanguageTests(BaseTest):
+    """PUT /api/patient/languages: users.preferred_languages, primary first, in the order picked."""
+
+    def put_languages(self, payload, login=True):
+        if login:
+            self.login_as(27)
+        engine, conn = self.database()
+        conn.execute.side_effect = [result()]
+        with patch("server.get_engine", return_value=engine):
+            response = self.client.put("/api/patient/languages", json=payload)
+        return response, conn
+
+    def test_requires_login(self):
+        response, conn = self.put_languages({"primary_language": "English"}, login=False)
+        self.assertEqual(response.status_code, 401)
+        conn.execute.assert_not_called()
+
+    def test_update_uses_bound_list_param_and_commits_once(self):
+        response, conn = self.put_languages({"primary_language": "Haitian Creole", "other_languages": ["French", "English"]})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json, {"preferred_languages": ["Haitian Creole", "French", "English"]})
+        sql, params = conn.execute.call_args.args
+        self.assertIn("UPDATE users SET preferred_languages = :languages WHERE user_id = :uid", str(sql))
+        self.assertEqual(params, {"languages": ["Haitian Creole", "French", "English"], "uid": 27})
+        conn.commit.assert_called_once()
+
+    def test_bad_languages_are_400_before_db(self):
+        cases = {
+            "missing primary": {"other_languages": ["English"]},
+            "unknown primary": {"primary_language": "Klingon"},
+            "unknown other": {"primary_language": "English", "other_languages": ["Elvish"]},
+            "four in total": {"primary_language": "English", "other_languages": ["Spanish", "Korean", "Greek"]},
+            "others not a list": {"primary_language": "English", "other_languages": "Spanish"},
+            "non-string other": {"primary_language": "English", "other_languages": [3]},
+        }
+        for name, payload in cases.items():
+            with self.subTest(name):
+                response, conn = self.put_languages(payload)
+                self.assertEqual(response.status_code, 400)
+                conn.execute.assert_not_called()
+                conn.commit.assert_not_called()
+
+
+class MedicationTests(BaseTest):
+    """medication: typed table OF medication_type, key (user_id, drug_name) (SCHEMA.md change 6)."""
+
+    URL = "/api/patient/medications"
+    VALID = {"drug_name": "Amlodipine", "dosage": "10 mg daily", "start_date": "2022-04-01", "provider_id": 25}
+    ROW = {"drug_name": "Amlodipine", "dosage": "10 mg daily", "start_date": "2022-04-01", "provider_id": 25,
+           "provider_name": "Dr. Kevin Kelly", "specialities": "Cardiology"}
+
+    def first(self, value):
+        res = MagicMock()
+        res.first.return_value = value
+        return res
+
+    def call(self, method, payload=None, side_effect=(), login=True):
+        if login:
+            self.login_as(19)
+        engine, conn = self.database()
+        conn.execute.side_effect = list(side_effect)
+        with patch("server.get_engine", return_value=engine):
+            response = getattr(self.client, method)(self.URL, json=payload) if payload is not None else getattr(self.client, method)(self.URL)
+        return response, conn
+
+    def test_routes_require_login(self):
+        for method, payload in (("get", None), ("post", self.VALID)):
+            with self.subTest(method):
+                response, conn = self.call(method, payload, login=False)
+                self.assertEqual(response.status_code, 401)
+                conn.execute.assert_not_called()
+
+    def test_list_is_bound_to_user_ordered_by_start_date_and_read_only(self):
+        response, conn = self.call("get", side_effect=[result(rows=[self.ROW])])
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json, [self.ROW])
+        sql, params = conn.execute.call_args.args
+        self.assertIn("FROM medication m", str(sql))
+        self.assertIn("JOIN users u", str(sql))
+        self.assertIn("LEFT JOIN provider p", str(sql))
+        self.assertIn("ORDER BY m.start_date", str(sql))
+        self.assertEqual(params, {"uid": 19})
+        conn.commit.assert_not_called()
+
+    def test_add_inserts_with_bound_params_and_commits_once(self):
+        response, conn = self.call("post", self.VALID,
+                                   [self.first((1,)), self.first(None), result(), result(rows=[self.ROW])])
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json, [self.ROW])
+        insert_sql, params = conn.execute.call_args_list[2].args
+        self.assertIn("INSERT INTO medication (user_id, drug_name, dosage, start_date, provider_id)", str(insert_sql))
+        self.assertNotIn("Amlodipine", str(insert_sql))
+        self.assertEqual(params["uid"], 19)
+        self.assertEqual(params["drug_name"], "Amlodipine")
+        self.assertEqual(params["provider_id"], 25)
+        self.assertEqual(str(params["start_date"]), "2022-04-01")
+        conn.commit.assert_called_once()
+
+    def test_bad_input_is_400_before_db(self):
+        cases = {
+            "missing drug": {**self.VALID, "drug_name": "  "},
+            "drug too long": {**self.VALID, "drug_name": "d" * 51},
+            "missing dosage": {**self.VALID, "dosage": ""},
+            "dosage too long": {**self.VALID, "dosage": "x" * 31},
+            "bad date": {**self.VALID, "start_date": "2022-13-01"},
+            "future date": {**self.VALID, "start_date": "2999-01-01"},
+            "non-int provider": {**self.VALID, "provider_id": "abc"},
+            "missing provider": {**self.VALID, "provider_id": None},
+        }
+        for name, payload in cases.items():
+            with self.subTest(name):
+                response, conn = self.call("post", payload)
+                self.assertEqual(response.status_code, 400)
+                conn.execute.assert_not_called()
+
+    def test_unknown_provider_is_400_without_insert(self):
+        response, conn = self.call("post", self.VALID, [self.first(None)])
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(conn.execute.call_count, 1)
+        conn.commit.assert_not_called()
+
+    def test_duplicate_drug_is_friendly_400_without_insert(self):
+        response, conn = self.call("post", {**self.VALID, "drug_name": "amlodipine"},
+                                   [self.first((1,)), self.first(("Amlodipine",))])
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Amlodipine is already on your list", response.json["error"])
+        self.assertEqual(conn.execute.call_count, 2)
+        conn.commit.assert_not_called()
+
+    def test_primary_key_violation_rolls_back_with_friendly_message(self):
+        diag = MagicMock(constraint_name="medication_pkey")
+        orig = Exception("private-driver-detail")
+        orig.diag = diag
+        error = IntegrityError("INSERT", {}, orig)
+        response, conn = self.call("post", self.VALID, [self.first((1,)), self.first(None), error])
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json["error"], "That medication is already on your list.")
+        self.assertNotIn("private-driver-detail", response.get_data(as_text=True))
+        conn.rollback.assert_called()
+        conn.commit.assert_not_called()
+
+
+class NoteSearchTests(BaseTest):
+    """GET /api/patient/documents/search: full-text search over records.doctor_notes (read-only)."""
+
+    URL = "/api/patient/documents/search"
+    HIT = {"record_no": 2, "record_type": "visit_summary", "upload_date": "2026-11-15", "notes": None,
+           "doctor_notes": "Developed a rash, confirming his penicillin allergy.", "rank": 0.029,
+           "snippet": "a <b>rash</b>, confirming his penicillin <b>allergy</b>.", "shared_with": "Dr. Kelli Hart"}
+
+    def search(self, q, rows=(), login=True):
+        if login:
+            self.login_as(19)
+        engine, conn = self.database()
+        conn.execute.side_effect = [result(rows=list(rows))]
+        with patch("server.get_engine", return_value=engine):
+            response = self.client.get(self.URL, query_string={} if q is None else {"q": q})
+        return response, conn
+
+    def test_requires_login(self):
+        response, conn = self.search("rash", login=False)
+        self.assertEqual(response.status_code, 401)
+        conn.execute.assert_not_called()
+
+    def test_bad_queries_are_400_before_db(self):
+        for name, q in {"missing": None, "empty": "", "blank": "   ", "too long": "a" * 101}.items():
+            with self.subTest(name):
+                response, conn = self.search(q)
+                self.assertEqual(response.status_code, 400)
+                conn.execute.assert_not_called()
+
+    def test_search_uses_bound_params_scoped_to_user_and_does_not_commit(self):
+        response, conn = self.search("  allergy rash  ", rows=[self.HIT])
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json, {"query": "allergy rash", "results": [self.HIT]})
+        sql = self.statements(conn)[0]
+        params = conn.execute.call_args.args[1]
+        self.assertIn("websearch_to_tsquery('english', :q)", sql)
+        self.assertIn("to_tsvector('english', r.doctor_notes) @@ search.query", sql)
+        self.assertIn("WHERE r.user_id = :uid", sql)
+        self.assertNotIn("allergy", sql)
+        self.assertEqual(params["q"], "allergy rash")
+        self.assertEqual(params["uid"], 19)
+        conn.commit.assert_not_called()
+
+    def test_query_with_operators_is_passed_through_as_a_parameter(self):
+        response, conn = self.search('rash & -"penicillin')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["results"], [])
+        self.assertEqual(conn.execute.call_args.args[1]["q"], 'rash & -"penicillin')
 
 
 if __name__ == "__main__":
