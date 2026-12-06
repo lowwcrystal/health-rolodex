@@ -21,6 +21,9 @@ CONSTRAINT_MESSAGES = {
     "relationto_pkey": "You've already added this person.",
     "no_self_relation": "You can't add yourself as a relative.",
     "guardian_must_be_parent_or_guardian": "Only a parent or guardian can be marked as your guardian.",
+    "medication_pkey": "That medication is already on your list.",
+    "medication_provider_id_fkey": "The selected doctor no longer exists.",
+    "medication_user_id_fkey": "Your account no longer exists.",
 }
 
 
@@ -63,4 +66,4 @@ def rows(result):
 
 
 # Import the route modules so they register on the blueprint.
-from api import auth, care, doctor, doctor_patients, documents, family, health, patient  # noqa: E402,F401
+from api import auth, care, doctor, doctor_patients, documents, family, health, medications, patient, search  # noqa: E402,F401

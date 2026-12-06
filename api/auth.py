@@ -5,7 +5,7 @@ from sqlalchemy import text
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from api import api, conn, rows
-from schema_rules import parse_date, parse_int, require_email, require_password, require_str
+from schema_rules import parse_date, parse_int, parse_languages, require_email, require_password, require_str
 
 # Compared against when the email doesn't exist, so the response time doesn't reveal whether an account exists.
 _DUMMY_HASH = generate_password_hash("not-a-real-password")
@@ -49,6 +49,8 @@ def signup():
         "dob": parse_date(data, "dob", allow_future=False),
         "pcp_provider_id": parse_int(data, "pcp_provider_id", required=False),
         "pharmacy_id": parse_int(data, "pharmacy_id", required=False),
+        # A Python list; psycopg2 sends it as a PostgreSQL array. Primary language first.
+        "preferred_languages": parse_languages(data),
     }
     password = require_password(data)
 
@@ -67,9 +69,9 @@ def signup():
     # No sequence on users.user_id (SCHEMA.md §6.1): generate the key in the same statement.
     user_id = db.execute(text("""
         INSERT INTO users (user_id, username, email, gender, dob, first_name, middle_name, last_name,
-                           pcp_provider_id, pharmacy_id, password_hash)
+                           pcp_provider_id, pharmacy_id, password_hash, preferred_languages)
         SELECT COALESCE(MAX(user_id), 0) + 1, :username, :email, :gender, :dob, :first_name, :middle_name,
-               :last_name, :pcp_provider_id, :pharmacy_id, :password_hash
+               :last_name, :pcp_provider_id, :pharmacy_id, :password_hash, :preferred_languages
         FROM users
         RETURNING user_id
     """), {**fields, "password_hash": generate_password_hash(password)}).scalar_one()

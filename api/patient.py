@@ -4,7 +4,9 @@ from flask import abort, jsonify, session
 from sqlalchemy import text
 
 from api import api, conn, current_user_id, rows
+from api.auth import json_body
 from api.insights import build_insights
+from schema_rules import parse_languages
 
 
 @api.get("/patient/dashboard")
@@ -15,7 +17,7 @@ def patient_dashboard():
 
     profile = rows(db.execute(text("""
         SELECT u.user_id, u.username, u.email, u.gender, u.dob,
-               u.first_name, u.middle_name, u.last_name,
+               u.first_name, u.middle_name, u.last_name, u.preferred_languages,
                u.pcp_provider_id, p.provider_name AS pcp_name, CAST(p.rating AS float) AS pcp_rating,
                (SELECT string_agg(s.speciality_name, ', ' ORDER BY s.speciality_name)
                 FROM specializesin si JOIN speciality s ON s.speciality_id = si.speciality_id
@@ -211,3 +213,15 @@ def patient_emergency():
         contacts=contacts,
         insurance=insurance,
     )
+
+
+@api.put("/patient/languages")
+def update_languages():
+    """Replace users.preferred_languages. Order = the order the user selected: primary first (SCHEMA.md change 5)."""
+    uid = current_user_id()
+    languages = parse_languages(json_body())
+    db = conn()
+    db.execute(text("UPDATE users SET preferred_languages = :languages WHERE user_id = :uid"),
+               {"languages": languages, "uid": uid})
+    db.commit()
+    return jsonify(preferred_languages=languages)

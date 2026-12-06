@@ -13,6 +13,14 @@ CATEGORIES = ("allergy", "chronic", "genetic")
 RECORD_TYPES = ("lab_result", "imaging", "prescription", "visit_summary", "immunization", "other")
 RELATION_TYPES = ("parent", "child", "sibling", "spouse", "guardian", "other")
 
+# users.preferred_languages VARCHAR(20) ARRAY[3] (SCHEMA.md change 5). The one fixed list for the dropdowns and validation;
+# mirrored in frontend/src/types/schema.ts. Each value fits varchar(20).
+LANGUAGES = (
+    "English", "Spanish", "Mandarin", "Cantonese", "Russian", "Bengali", "Haitian Creole", "Korean", "Arabic", "French",
+    "Yiddish", "Polish", "Italian", "Urdu", "Hindi", "Tagalog", "Japanese", "Portuguese", "Greek", "Vietnamese",
+)
+MAX_LANGUAGES = 3  # CHECK valid_preferred_languages: 1 to 3 elements
+
 # SCHEMA.md §6.2: varchar limits.
 MAX_LEN = {
     "username": 30,
@@ -35,6 +43,8 @@ MAX_LEN = {
     "notes": 500,
     "file_link": 255,
     "relation_type": 30,
+    "drug_name": 50,  # medication (Medication_Type), SCHEMA.md change 6
+    "dosage": 30,
 }
 
 # Rules for the plain password (it's stored only as a hash in users.password_hash).
@@ -54,6 +64,8 @@ LABELS = {
     "back_url": "Back link",
     "file_url": "File link",
     "notes": "Notes",
+    "drug_name": "Medication name",
+    "dosage": "Dosage",
 }
 
 
@@ -127,6 +139,29 @@ def require_choice(data, field, choices, required=True):
     if value is not None and value not in choices:
         abort(400, description=f"{_label(field)} must be one of: {', '.join(choices)}.")
     return value
+
+
+def parse_languages(data):
+    """users.preferred_languages as a Python list (psycopg2 sends it as a PostgreSQL array).
+
+    Order is the order the user selected: primary_language first, then other_languages in the order they were picked.
+    Duplicates are dropped (first one kept). 1 to MAX_LANGUAGES values, all from LANGUAGES; anything else is a 400.
+    """
+    primary = data.get("primary_language")
+    if not isinstance(primary, str) or not primary.strip():
+        abort(400, description="Choose your primary language.")
+    others = data.get("other_languages") or []
+    if not isinstance(others, list):
+        abort(400, description="Other languages must be a list.")
+    if len(others) > MAX_LANGUAGES - 1:
+        abort(400, description=f"Choose at most {MAX_LANGUAGES - 1} other languages ({MAX_LANGUAGES} in total).")
+    languages = []
+    for value in [primary, *others]:
+        if not isinstance(value, str) or value.strip() not in LANGUAGES:
+            abort(400, description="Choose languages from the list.")
+        if value.strip() not in languages:
+            languages.append(value.strip())
+    return languages
 
 
 # Document kinds for "My Documents" (SCHEMA.md §6.6). There's no schema change: cards and ID are stored as
