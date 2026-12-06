@@ -1,8 +1,3 @@
-"""My Documents: a patient adds a document by kind. Files are stored as URLs in records.file_link (no schema change).
-
-Two-sided kinds (cards, ID) become two records rows, front then back, with consecutive record_no values.
-Sharing follows SCHEMA.md §6.3: only shareable records get sharedwith rows.
-"""
 
 from flask import abort, jsonify
 from sqlalchemy import text
