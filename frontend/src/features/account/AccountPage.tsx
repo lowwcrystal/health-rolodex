@@ -7,6 +7,8 @@ import { PageContainer } from "@/components/layout/PageContainer";
 import { ErrorCallout } from "@/components/ui/ErrorCallout";
 import type { EmergencyInfo, Profile } from "@/types/schema";
 import { MedicalIdCard, MedicalInfoGrid } from "./MedicalInfo";
+import { LanguagesCard } from "./LanguagesCard";
+import { MedicationsCard } from "./MedicationsCard";
 import { ProfileCard } from "./ProfileCard";
 
 /** Patient account, in two parts: the profile (users; password_hash is never sent) and a printable medical ID card. */
@@ -49,9 +51,13 @@ export function AccountPage() {
 
           <Box pt="4">
             <Tabs.Content value="profile">
-              <div style={{ maxWidth: 560 }}>
+              <Flex direction="column" gap="4" style={{ maxWidth: 560 }}>
                 <ProfileCard profile={profile} />
-              </div>
+                <LanguagesCard initial={profile.preferred_languages} />
+              </Flex>
+              <Box mt="4">
+                <MedicationsCard />
+              </Box>
             </Tabs.Content>
 
             <Tabs.Content value="medical">

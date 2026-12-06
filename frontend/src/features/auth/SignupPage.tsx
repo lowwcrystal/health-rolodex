@@ -10,6 +10,7 @@ import { todayISO, providerOptionLabel } from "@/components/ui/format";
 import { MAX_LEN, PASSWORD_MAX, PASSWORD_MIN, type Pharmacy, type Provider } from "@/types/schema";
 import { AuthCard } from "./AuthCard";
 import { OptionSelect } from "@/components/ui/OptionSelect";
+import { LanguagePicker } from "@/components/ui/LanguagePicker";
 import { validateSignup, type FieldErrors, type SignupField } from "./validation";
 
 const EMPTY: SignupInput = {
@@ -23,6 +24,8 @@ const EMPTY: SignupInput = {
   gender: "",
   pcp_provider_id: null,
   pharmacy_id: null,
+  primary_language: "",
+  other_languages: [],
 };
 
 // users.gender is free text (varchar(20)); offer common choices, plus "self-describe".
@@ -135,6 +138,20 @@ export function SignupPage() {
               )}
             </Flex>
           </Grid>
+
+          <Separator size="4" my="1" />
+          <Text size="2" weight="bold" color="indigo">
+            LANGUAGES
+          </Text>
+          <LanguagePicker
+            idPrefix="signup-language"
+            primary={form.primary_language || null}
+            others={form.other_languages}
+            onChange={(primary, others) =>
+              setForm((f) => ({ ...f, primary_language: primary ?? "", other_languages: others }))
+            }
+            error={errors.primary_language}
+          />
 
           <Separator size="4" my="1" />
           <Text size="2" weight="bold" color="indigo">

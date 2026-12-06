@@ -1,4 +1,14 @@
-import type { CareSites, CareTeam, CareTeamUpdate, EmergencyInfo, Inbox, PatientDashboard, RelationType } from "@/types/schema";
+import type {
+  CareSites,
+  CareTeam,
+  CareTeamUpdate,
+  EmergencyInfo,
+  Inbox,
+  Medication,
+  MedicationInput,
+  PatientDashboard,
+  RelationType,
+} from "@/types/schema";
 import { del, get, post, put } from "./client";
 
 type Ok = { ok: true };
@@ -21,6 +31,13 @@ export const patientApi = {
   careSites: () => get<CareSites>("/patient/care-sites"),
   /** Keys left out stay unchanged; null removes the PCP/pharmacy. */
   updateCareTeam: (body: CareTeamUpdate) => put<CareTeam>("/patient/care-team", body),
+  // medication (typed table); both return the user's list ordered by start_date
+  medications: () => get<Medication[]>("/patient/medications"),
+  addMedication: (input: MedicationInput) => post<Medication[]>("/patient/medications", input),
+
+  /** users.preferred_languages: primary first, then the others in the order picked. */
+  updateLanguages: (primary_language: string, other_languages: string[]) =>
+    put<{ preferred_languages: string[] }>("/patient/languages", { primary_language, other_languages }),
 
   // enrolledin
   addPlan: (plan_id: number, dates: EnrollmentInput) => post<Ok>("/patient/plans", { plan_id, ...dates }),

@@ -16,6 +16,18 @@ export const RECORD_TYPES = [
 ] as const;
 export const RELATION_TYPES = ["parent", "child", "sibling", "spouse", "guardian", "other"] as const;
 
+/**
+ * users.preferred_languages VARCHAR(20) ARRAY[3] (SCHEMA.md change 5). Mirrors schema_rules.LANGUAGES.
+ * Stored in the order the user selected: [primary, then the others in the order picked]; 1 to 3 values.
+ */
+export const LANGUAGES = [
+  "English", "Spanish", "Mandarin", "Cantonese", "Russian", "Bengali", "Haitian Creole", "Korean", "Arabic", "French",
+  "Yiddish", "Polish", "Italian", "Urdu", "Hindi", "Tagalog", "Japanese", "Portuguese", "Greek", "Vietnamese",
+] as const;
+export type Language = (typeof LANGUAGES)[number];
+/** CHECK valid_preferred_languages: at most 3 in total (1 primary + 2 others). */
+export const MAX_LANGUAGES = 3;
+
 export type Category = (typeof CATEGORIES)[number];
 export type RecordType = (typeof RECORD_TYPES)[number];
 export type RelationType = (typeof RELATION_TYPES)[number];
@@ -32,6 +44,27 @@ export const MAX_LEN = {
 
 /** records.file_link varchar(255) */
 export const MAX_LEN_FILE_LINK = 255;
+
+/** medication (typed table OF medication_type, SCHEMA.md change 6): drug_name varchar(50), dosage varchar(30) */
+export const MAX_LEN_DRUG_NAME = 50;
+export const MAX_LEN_DOSAGE = 30;
+
+/** A row of medication ⋈ provider (+ the provider's specialities). Key: (user_id, drug_name). */
+export interface Medication {
+  drug_name: string;
+  dosage: string | null;
+  start_date: ISODate | null;
+  provider_id: number | null;
+  provider_name: string | null;
+  specialities: string | null;
+}
+
+export interface MedicationInput {
+  drug_name: string;
+  dosage: string;
+  start_date: ISODate;
+  provider_id: number;
+}
 
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 128;
@@ -71,6 +104,8 @@ export interface Profile {
   first_name: string;
   middle_name: string | null;
   last_name: string;
+  /** In the order the user selected; [0] is the primary language. */
+  preferred_languages: string[] | null;
   pcp_provider_id: number | null;
   pcp_name: string | null;
   pcp_rating: number | null;

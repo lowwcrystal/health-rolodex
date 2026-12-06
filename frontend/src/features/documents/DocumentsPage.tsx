@@ -11,6 +11,7 @@ import { DOCUMENT_KINDS, DOCUMENT_KIND_KEYS, type DocumentKind, type PatientDash
 import { AddDocumentDialog } from "./AddDocumentDialog";
 import { DocumentCard } from "./DocumentCard";
 import { groupDocuments } from "./groupDocuments";
+import { NotesSearch } from "./NotesSearch";
 
 export function DocumentsPage() {
   const [data, setData] = useState<PatientDashboard | null>(null);
@@ -74,6 +75,7 @@ export function DocumentsPage() {
       actions={<AddDocumentDialog providers={providers} onCreated={load} />}
     >
       <Flex direction="column" gap="4">
+        <NotesSearch />
         <Tabs.Root value={tab} onValueChange={(v) => setTab(v as "all" | "shared")}>
           <Tabs.List>
             <Tabs.Trigger value="all">All ({documents.length})</Tabs.Trigger>

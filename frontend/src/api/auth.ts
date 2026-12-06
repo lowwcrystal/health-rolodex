@@ -22,6 +22,9 @@ export interface SignupInput {
   gender: string;
   pcp_provider_id: number | null;
   pharmacy_id: number | null;
+  /** users.preferred_languages = [primary_language, ...other_languages], in the order picked. */
+  primary_language: string;
+  other_languages: string[];
 }
 
 /** Reference rows for dropdowns (GET /api/options). */

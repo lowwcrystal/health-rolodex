@@ -27,6 +27,7 @@ export function validateSignup(input: SignupInput): FieldErrors<SignupField> {
   checkText(errors, "gender", input.gender, "Gender", false);
   if (!input.dob) errors.dob = "Date of birth is required.";
   else if (input.dob > todayISO()) errors.dob = "Date of birth can't be in the future.";
+  if (!input.primary_language) errors.primary_language = "Choose your primary language.";
   if (input.password.length < PASSWORD_MIN || input.password.length > PASSWORD_MAX) {
     errors.password = `Password must be ${PASSWORD_MIN}-${PASSWORD_MAX} characters.`;
   }
